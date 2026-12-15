@@ -1707,14 +1707,12 @@ static void compileFormalArgs(Compiler* c, JStarFormalArgs args) {
 }
 
 static void unpackFormalArgs(Compiler* c, JStarFormalArgs args) {
-    int argIdx = 0;
+    int argIdx = -1;
     arrayForeach(JStarFormalArg, arg, &args) {
+        argIdx++;
         if(arg->type == SIMPLE) continue;
 
-        char name[sizeof(UNPACK_ARG_FMT) + STRLEN_FOR_INT(int)];
-        sprintf(name, UNPACK_ARG_FMT, argIdx);
-        JStarIdentifier id = createIdentifier(name);
-
+        JStarIdentifier id = createSyntheticIdentifier(c, UNPACK_ARG_FMT, argIdx);
         compileVarLit(c, id, false, arg->loc);
         emitOpcode(c, OP_UNPACK, arg->loc.line);
         emitByte(c, arg->as.unpack.count, arg->loc.line);
@@ -1723,8 +1721,6 @@ static void unpackFormalArgs(Compiler* c, JStarFormalArgs args) {
             VarRef unpackedArg = declareVar(c, *id, false, arg->loc);
             defineVar(c, &unpackedArg, arg->loc);
         }
-
-        argIdx++;
     }
 }
 

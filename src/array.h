@@ -13,10 +13,10 @@
 // DYNAMIC ARRAY
 // -----------------------------------------------------------------------------
 
-#define arrayReserve(vm, arr, newCapacity)                                  \
-    _arrayReserve(arr, newCapacity,                                         \
-                  vm->realloc((arr)->items, oldCap * sizeof(*(arr)->items), \
-                              (arr)->capacity * sizeof(*(arr)->items)))
+#define arrayReserve(vm, arr, newCapacity)                                    \
+    _arrayReserve(arr, newCapacity,                                           \
+                  vmRealloc(vm, (arr)->items, oldCap * sizeof(*(arr)->items), \
+                            (arr)->capacity * sizeof(*(arr)->items)))
 
 #define arrayAppend(vm, arr, item)                 \
     do {                                           \
@@ -24,10 +24,10 @@
         (arr)->items[(arr)->count++] = (item);     \
     } while(0)
 
-#define arrayFree(vm, arr)                                                    \
-    do {                                                                      \
-        vm->realloc((arr)->items, (arr)->capacity * sizeof((arr)->items), 0); \
-        memset(arr, 0, sizeof(*arr));                                         \
+#define arrayFree(vm, arr)                                                     \
+    do {                                                                       \
+        vm->realloc((arr)->items, (arr)->capacity * sizeof(*(arr)->items), 0); \
+        memset(arr, 0, sizeof(*arr));                                          \
     } while(0)
 
 // -----------------------------------------------------------------------------
@@ -58,7 +58,6 @@
             if((arr)->capacity == 0) (arr)->capacity = ARRAY_INIT_CAP;   \
             while((newCapacity) > (arr)->capacity) (arr)->capacity *= 2; \
             (arr)->items = (reallocExpr);                                \
-            JSR_ASSERT((arr)->items, "Out of memory");                   \
         }                                                                \
     } while(0)
 

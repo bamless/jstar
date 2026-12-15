@@ -721,13 +721,9 @@ static bool merge(MergeState* state, int64_t left, int64_t mid, int64_t right) {
     return true;
 }
 
-// Iterative bottom-up mergesort
-static bool mergeSort(JStarVM* vm, Value* list, int64_t length, Value comp) {
-    bool res = true;
-
-    Value* tmp = vm->realloc(NULL, 0, sizeof(Value) * length);
-    if(length > 0) JSR_ASSERT(tmp, "Out of memory");
-    if(tmp) memcpy(tmp, list, sizeof(Value) * length);
+// Iterative bottom-up mergesort over `length` values in `list`, using `tmp` (of the same length)
+// as scratch space.
+static bool mergeSort(JStarVM* vm, Value* list, Value* tmp, int64_t length, Value comp) {
     MergeState state = {vm, list, tmp, length, comp};
 
     int64_t high = length - 1;
@@ -736,21 +732,41 @@ static bool mergeSort(JStarVM* vm, Value* list, int64_t length, Value comp) {
             int64_t left = i, mid = i + blk - 1, right = i + 2 * blk - 1;
             if(right > high) right = high;
             if(!merge(&state, left, mid, right)) {
-                res = false;
-                goto exit;
+                return false;
             }
         }
     }
 
-exit:
-    vm->realloc(tmp, sizeof(Value) * length, 0);
-    return res;
+    return true;
 }
 
 JSR_NATIVE(jsr_List_sort) {
     ObjList* list = AS_LIST(vm->apiStack[0]);
     Value comp = vm->apiStack[1];
-    if(!mergeSort(vm, list->items, list->count, comp)) return false;
+    size_t length = list->count;
+
+    if(length < 2) {
+        jsrPushNull(vm);
+        return true;
+    }
+
+    ObjList* snapshot = newList(vm, 2 * length);
+    memcpy(snapshot->items, list->items, sizeof(Value) * length);
+    memcpy(snapshot->items + length, list->items, sizeof(Value) * length);
+    snapshot->count = 2 * length;
+    push(vm, OBJ_VAL(snapshot));
+
+    if(!mergeSort(vm, snapshot->items, snapshot->items + length, (int64_t)length, comp)) {
+        return false;
+    }
+
+    if(list->count != length) {
+        JSR_RAISE(vm, "TypeException", "List modified during sort");
+    }
+
+    memcpy(list->items, snapshot->items, sizeof(Value) * length);
+    pop(vm);
+
     jsrPushNull(vm);
     return true;
 }

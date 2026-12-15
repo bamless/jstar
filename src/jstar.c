@@ -127,8 +127,8 @@ static bool eval(JStarVM* vm, const char* path, ObjFunction* fn) {
     pop(vm);
 
 #ifdef JSTAR_DBG_CACHE_STATS
-    printf(" * Cache hits: %lu\n", vm->cacheHits);
-    printf(" * Cache misses: %lu\n", vm->cacheMisses);
+    printf(" * Cache hits: %zu\n", vm->cacheHits);
+    printf(" * Cache misses: %zu\n", vm->cacheMisses);
     printf(" * Hit the cache %.2f%% of the time\n",
            (vm->cacheHits + vm->cacheMisses) == 0
                ? 0.0
@@ -374,21 +374,27 @@ void jsrRaiseException(JStarVM* vm, int slot) {
     }
 }
 
+static ObjClass* getExceptionClass(JStarVM* vm, ObjModule* mod, ObjString* name) {
+    Value val;
+    if(!mod || !moduleGetGlobal(mod, name, &val)) return NULL;
+    if(!IS_CLASS(val) || !isSubClass(AS_CLASS(val), vm->excClass)) return NULL;
+    return AS_CLASS(val);
+}
+
 void jsrRaise(JStarVM* vm, const char* cls, const char* err, ...) {
     PROFILE_FUNC();
+    JSR_ASSERT(vm->core, "core module is NULL; call `jsrInitRuntime` to initialize the runtime");
 
-    if(!jsrGetGlobal(vm, NULL, cls)) {
+    ObjString* name = copyCStringInterned(vm, cls);
+    ObjClass* excCls = getExceptionClass(vm, vm->core, name);
+    if(!excCls) excCls = getExceptionClass(vm, getCurrentModule(vm), name);
+    if(!excCls) {
+        JSR_ASSERT(strcmp(cls, "NameException") != 0, "core `NameException` not found");
+        jsrRaise(vm, "NameException", "Cannot raise `%s`: not an Exception class", cls);
         return;
     }
 
-    JSR_ASSERT(IS_CLASS(peek(vm)), "Trying to raise a non-class");
-    ObjClass* excCls = AS_CLASS(peek(vm));
-
-    if(!isSubClass(excCls, vm->excClass)) {
-        jsrRaise(vm, "TypeException", "Can only raise Exception subclasses");
-        return;
-    }
-
+    push(vm, OBJ_VAL(excCls));
     ObjInstance* exception = newInstance(vm, excCls);
 
     pop(vm);

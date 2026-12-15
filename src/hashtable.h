@@ -79,7 +79,7 @@
                              ? (t->sizeMask ? oldSize * GROW_FACTOR : INITIAL_CAPACITY)           \
                              : oldSize;                                                           \
                                                                                                   \
-        name##Entry* newEntries = t->vm->realloc(NULL, 0, sizeof(name##Entry) * newSize);         \
+        name##Entry* newEntries = vmRealloc(t->vm, NULL, 0, sizeof(name##Entry) * newSize);       \
         for(size_t i = 0; i < newSize; i++) {                                                     \
             newEntries[i] = (name##Entry){NULL, INVALID_VAL};                                     \
         }                                                                                         \

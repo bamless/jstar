@@ -1,6 +1,7 @@
 #include "vm.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -86,7 +87,7 @@ JStarVM* jsrNewVM(const JStarConf* conf) {
 
     JStarRealloc reallocate = conf->realloc ? conf->realloc : defaultRealloc;
     JStarVM* vm = reallocate(NULL, 0, sizeof(*vm));
-    JSR_ASSERT(vm, "Out of memory");
+    if(!vm) outOfMemory();
     memset(vm, 0, sizeof(*vm));
 
     vm->realloc = reallocate;
@@ -99,11 +100,8 @@ JStarVM* jsrNewVM(const JStarConf* conf) {
     vm->stackSz = roundUp(conf->startingStackSize, MAX_LOCALS + 1);
     vm->frameSz = vm->stackSz / (MAX_LOCALS + 1);
 
-    vm->stack = vm->realloc(NULL, 0, sizeof(Value) * vm->stackSz);
-    JSR_ASSERT(vm->stack, "Out of memory");
-
-    vm->frames = vm->realloc(NULL, 0, sizeof(Frame) * vm->frameSz);
-    JSR_ASSERT(vm->frames, "Out of memory");
+    vm->stack = vmRealloc(vm, NULL, 0, sizeof(Value) * vm->stackSz);
+    vm->frames = vmRealloc(vm, NULL, 0, sizeof(Frame) * vm->frameSz);
 
     resetStack(vm);
 
@@ -181,8 +179,7 @@ static Frame* getFrame(JStarVM* vm) {
     if(vm->frameCount + 1 == vm->frameSz) {
         size_t oldSz = vm->frameSz;
         vm->frameSz *= 2;
-        vm->frames = vm->realloc(vm->frames, oldSz * sizeof(Frame), vm->frameSz * sizeof(Frame));
-        JSR_ASSERT(vm->frames, "Out of memory");
+        vm->frames = vmRealloc(vm, vm->frames, oldSz * sizeof(Frame), vm->frameSz * sizeof(Frame));
     }
     return &vm->frames[vm->frameCount++];
 }
@@ -237,11 +234,13 @@ static bool isInt(double n) {
     return trunc(n) == n;
 }
 
-static bool isSymbolCached(Obj* key, const SymbolCache* sym) {
+static bool isSymbolCached(JStarVM* vm, Obj* key, const SymbolCache* sym) {
     bool hit = sym->key == key;
 #ifdef JSTAR_DBG_CACHE_STATS
     if(hit) vm->cacheHits++;
     else vm->cacheMisses++;
+#else
+    (void)vm;
 #endif
     return hit;
 }
@@ -512,7 +511,7 @@ static bool resumeGenerator(JStarVM* vm, ObjGenerator* gen, uint8_t argc) {
     Value arg = argc ? pop(vm) : NULL_VAL;
     Frame* frame = getFrame(vm);
 
-    reserveStack(vm, gen->frame.stackTop);
+    reserveStack(vm, gen->stackSize);
     vm->sp = restoreFrame(gen, vm->sp - 1, frame);
     unparkUpvalues(vm, gen, frame->stack);
 
@@ -562,7 +561,7 @@ static bool invokeMethod(JStarVM* vm, ObjClass* cls, ObjString* name, uint8_t ar
 
 static bool invokeMethodCached(JStarVM* vm, ObjClass* cls, ObjString* name, uint8_t argc,
                                SymbolCache* sym) {
-    if(isSymbolCached((Obj*)cls, sym)) {
+    if(isSymbolCached(vm, (Obj*)cls, sym)) {
         JSR_ASSERT(sym->type == SYMBOL_METHOD, "Invalid symbol type");
         return callValue(vm, sym->as.method, argc);
     }
@@ -597,7 +596,7 @@ static bool bindMethod(JStarVM* vm, ObjClass* cls, ObjString* name) {
 }
 
 static bool bindMethodCached(JStarVM* vm, ObjClass* cls, ObjString* name, SymbolCache* sym) {
-    if(isSymbolCached((Obj*)cls, sym)) {
+    if(isSymbolCached(vm, (Obj*)cls, sym)) {
         JSR_ASSERT(sym->type == SYMBOL_BOUND_METHOD, "Invalid symbol type");
         ObjBoundMethod* boundMeth = newBoundMethod(vm, peek(vm), AS_OBJ(sym->as.method));
         pop(vm);
@@ -870,7 +869,7 @@ static JStarNative resolveNative(ObjModule* m, const char* cls, const char* name
 }
 
 static bool getCachedSymbol(JStarVM* vm, Obj* key, Obj* val, const SymbolCache* sym, Value* out) {
-    if(!isSymbolCached(key, sym)) {
+    if(!isSymbolCached(vm, key, sym)) {
         return false;
     }
 
@@ -891,14 +890,15 @@ static bool getCachedSymbol(JStarVM* vm, Obj* key, Obj* val, const SymbolCache* 
     JSR_UNREACHABLE();
 }
 
-static bool getCachedField(ObjClass* cls, ObjInstance* inst, const SymbolCache* sym, Value* out) {
-    if(!isSymbolCached((Obj*)cls, sym)) return false;
+static bool getCachedField(JStarVM* vm, ObjClass* cls, ObjInstance* inst, const SymbolCache* sym,
+                           Value* out) {
+    if(!isSymbolCached(vm, (Obj*)cls, sym)) return false;
     JSR_ASSERT(sym->type == SYMBOL_FIELD, "Cached symbol is not a field");
     return instanceGetFieldAtOffset(inst, sym->as.offset, out);
 }
 
-static bool getCachedGlobal(ObjModule* mod, const SymbolCache* sym, Value* out) {
-    if(!isSymbolCached((Obj*)mod, sym)) return false;
+static bool getCachedGlobal(JStarVM* vm, ObjModule* mod, const SymbolCache* sym, Value* out) {
+    if(!isSymbolCached(vm, (Obj*)mod, sym)) return false;
     JSR_ASSERT(sym->type == SYMBOL_GLOBAL, "Cached symbol is not a global");
     moduleGetGlobalAtOffset(mod, sym->as.offset, out);
     return true;
@@ -914,8 +914,19 @@ void* defaultRealloc(void* ptr, size_t oldSz, size_t newSz) {
         free(ptr);
         return NULL;
     }
-    void* mem = realloc(ptr, newSz);
-    JSR_ASSERT(mem, "Out of memory");
+    return realloc(ptr, newSz);
+}
+
+// TODO: add a general way of handling out of memory, so that embedders can recover from it (e.g.
+//       longjmp to the jsrEvaluate/jsrCall boundary and raise an exception, like Lua does).
+void outOfMemory(void) {
+    fprintf(stderr, "J*: out of memory\n");
+    abort();
+}
+
+void* vmRealloc(JStarVM* vm, void* ptr, size_t oldSz, size_t newSz) {
+    void* mem = vm->realloc(ptr, oldSz, newSz);
+    if(!mem && newSz != 0) outOfMemory();
     return mem;
 }
 
@@ -929,7 +940,7 @@ inline bool getValueField(JStarVM* vm, ObjString* name, SymbolCache* sym) {
 
             // Check if the name resolution has been cached
             Value field;
-            if(getCachedField(cls, inst, sym, &field)) {
+            if(getCachedField(vm, cls, inst, sym, &field)) {
                 pop(vm);
                 push(vm, field);
                 return true;
@@ -961,7 +972,7 @@ inline bool getValueField(JStarVM* vm, ObjString* name, SymbolCache* sym) {
 
             // Check if the name resolution has been cached
             Value global;
-            if(getCachedGlobal(mod, sym, &global)) {
+            if(getCachedGlobal(vm, mod, sym, &global)) {
                 pop(vm);
                 push(vm, global);
                 return true;
@@ -1011,7 +1022,7 @@ inline bool setValueField(JStarVM* vm, ObjString* name, SymbolCache* sym) {
             ObjInstance* inst = AS_INSTANCE(val);
             ObjClass* cls = inst->base.cls;
 
-            if(isSymbolCached((Obj*)cls, sym)) {
+            if(isSymbolCached(vm, (Obj*)cls, sym)) {
                 JSR_ASSERT(sym->type == SYMBOL_FIELD, "Cached symbol is not a field");
                 instanceSetFieldAtOffset(vm, inst, sym->as.offset, peek(vm));
                 return true;
@@ -1026,7 +1037,7 @@ inline bool setValueField(JStarVM* vm, ObjString* name, SymbolCache* sym) {
         case OBJ_MODULE: {
             ObjModule* mod = AS_MODULE(val);
 
-            if(isSymbolCached((Obj*)mod, sym)) {
+            if(isSymbolCached(vm, (Obj*)mod, sym)) {
                 JSR_ASSERT(sym->type == SYMBOL_GLOBAL, "Cached symbol is not a global");
                 moduleSetGlobalAtOffset(vm, mod, sym->as.offset, peek(vm));
                 return true;
@@ -1050,7 +1061,7 @@ inline bool setValueField(JStarVM* vm, ObjString* name, SymbolCache* sym) {
 }
 
 inline bool getGlobalName(JStarVM* vm, ObjModule* mod, ObjString* name, SymbolCache* sym) {
-    if(getCachedGlobal(mod, sym, vm->sp)) {
+    if(getCachedGlobal(vm, mod, sym, vm->sp)) {
         vm->sp++;
         return true;
     }
@@ -1071,7 +1082,7 @@ inline bool getGlobalName(JStarVM* vm, ObjModule* mod, ObjString* name, SymbolCa
 }
 
 inline void setGlobalName(JStarVM* vm, ObjModule* mod, ObjString* name, SymbolCache* sym) {
-    if(isSymbolCached((Obj*)mod, sym)) {
+    if(isSymbolCached(vm, (Obj*)mod, sym)) {
         JSR_ASSERT(sym->type == SYMBOL_GLOBAL, "Invalid symbol type");
         mod->globals[sym->as.offset] = peek(vm);
     } else {
@@ -1235,13 +1246,13 @@ inline bool invokeValue(JStarVM* vm, ObjString* name, uint8_t argc, SymbolCache*
             Value func;
 
             // Cached Module object method.
-            if(isSymbolCached((Obj*)mod->base.cls, sym)) {
+            if(isSymbolCached(vm, (Obj*)mod->base.cls, sym)) {
                 JSR_ASSERT(sym->type == SYMBOL_METHOD, "Invalid symbol type");
                 return callValue(vm, sym->as.method, argc);
             }
 
             // Cached module global function/value.
-            if(getCachedGlobal(mod, sym, &func)) {
+            if(getCachedGlobal(vm, mod, sym, &func)) {
                 vm->sp[-argc - 1] = func;
                 return callValue(vm, func, argc);
             }
@@ -1299,8 +1310,7 @@ inline void reserveStack(JStarVM* vm, size_t needed) {
     Value* oldStack = vm->stack;
     size_t oldSz = vm->stackSz;
     vm->stackSz = powerOf2Ceil(vm->stackSz + needed);
-    vm->stack = vm->realloc(vm->stack, oldSz * sizeof(Value), vm->stackSz * sizeof(Value));
-    JSR_ASSERT(vm->stack, "Out of memory");
+    vm->stack = vmRealloc(vm, vm->stack, oldSz * sizeof(Value), vm->stackSz * sizeof(Value));
 
     if(vm->stack != oldStack) {
         PROFILE("{restore-stack}::reserveStack");
@@ -1331,6 +1341,17 @@ inline void reserveStack(JStarVM* vm, size_t needed) {
 ObjModule* getCurrentModule(JStarVM* vm) {
     if(vm->frameCount == 0) return NULL;
     return getFunctionBase(vm->frames[vm->frameCount - 1].fn)->module;
+}
+
+static int64_t shiftLeft(int64_t x, int64_t n) {
+    if(n >= 64) return 0;
+    return (int64_t)((uint64_t)x << n);
+}
+
+static int64_t shiftRight(int64_t x, int64_t n) {
+    if(n >= 64) return x < 0 ? -1 : 0;
+    if(x < 0) return (int64_t)~(~(uint64_t)x >> n);
+    return (int64_t)((uint64_t)x >> n);
 }
 
 bool runEval(JStarVM* vm, int evalDepth) {
@@ -1407,6 +1428,27 @@ bool runEval(JStarVM* vm, int evalDepth) {
         DISPATCH();                                                                    \
     } while(0)
 
+#define SHIFT(name, shiftFn, overload, reverse)                                        \
+    do {                                                                               \
+        if(IS_NUM(peek(vm)) && IS_NUM(peek2(vm))) {                                    \
+            double b = AS_NUM(pop(vm));                                                \
+            double a = AS_NUM(pop(vm));                                                \
+            if(!HAS_INT_REPR(a) || !HAS_INT_REPR(b)) {                                 \
+                jsrRaise(vm, "TypeException", "Number has no integer representation"); \
+                UNWIND_STACK();                                                        \
+            }                                                                          \
+            int64_t x = (int64_t)a, n = (int64_t)b;                                    \
+            if(n < 0) {                                                                \
+                jsrRaise(vm, "InvalidArgException", "Negative shift count");           \
+                UNWIND_STACK();                                                        \
+            }                                                                          \
+            push(vm, NUM_VAL((double)shiftFn(x, n)));                                  \
+        } else {                                                                       \
+            BINARY_OVERLOAD(name, overload, reverse);                                  \
+        }                                                                              \
+        DISPATCH();                                                                    \
+    } while(0)
+
 #define UNARY(type, op, overload)               \
     do {                                        \
         if(IS_NUM(peek(vm))) {                  \
@@ -1444,7 +1486,7 @@ bool runEval(JStarVM* vm, int evalDepth) {
             printf("]");                             \
         }                                            \
         printf("$\n");                               \
-        disassembleInstr(&fn->code, 0, (size_t)(ip - fn->code.bytecode));
+        disassembleInstr(&fn->code, 0, (size_t)(ip - fn->code.bytecode.items));
 #else
     #define PRINT_DBG_STACK()
 #endif
@@ -1556,8 +1598,8 @@ bool runEval(JStarVM* vm, int evalDepth) {
     TARGET(OP_LE):     BINARY(BOOL_VAL, <=, SPECIAL_METHOD_LE, SPECIAL_METHOD_COUNT);
     TARGET(OP_GT):     BINARY(BOOL_VAL, >, SPECIAL_METHOD_GT, SPECIAL_METHOD_COUNT);
     TARGET(OP_GE):     BINARY(BOOL_VAL, >=, SPECIAL_METHOD_GE, SPECIAL_METHOD_COUNT);
-    TARGET(OP_LSHIFT): BITWISE(<<, <<, SPECIAL_METHOD_LSHFT, SPECIAL_METHOD_RLSHFT);
-    TARGET(OP_RSHIFT): BITWISE(>>, >>, SPECIAL_METHOD_RSHFT, SPECIAL_METHOD_RRSHFT);
+    TARGET(OP_LSHIFT): SHIFT(<<, shiftLeft, SPECIAL_METHOD_LSHFT, SPECIAL_METHOD_RLSHFT);
+    TARGET(OP_RSHIFT): SHIFT(>>, shiftRight, SPECIAL_METHOD_RSHFT, SPECIAL_METHOD_RRSHFT);
     TARGET(OP_BAND):   BITWISE(&, &, SPECIAL_METHOD_BAND, SPECIAL_METHOD_RBAND);
     TARGET(OP_BOR):    BITWISE(|, |, SPECIAL_METHOD_BOR, SPECIAL_METHOD_RBOR);
     TARGET(OP_XOR):    BITWISE(~, ^, SPECIAL_METHOD_XOR, SPECIAL_METHOD_RXOR);

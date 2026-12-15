@@ -103,6 +103,12 @@ enum Tag {
 #define OBJ_VAL(obj)  ((Value)(SIGN | QNAN | (uint64_t)(uintptr_t)(obj)))
 #define NUM_VAL(num)  REINTERPRET_CAST(double, Value, num)
 
+// Internal marker for an instance field slot that has never been assigned. It's a `null` with a
+// payload bit set, so it can't collide with any user-visible value: it fails every `IS_*` check
+// (including `IS_NULL`, which tests for exact equality).
+#define UNSET_VAL     ((Value)(QNAN | ((uint64_t)1 << 2) | NULL_BITS))
+#define IS_UNSET(val) ((val) == UNSET_VAL)
+
 // clang-format on
 
 // Perform a raw equality test of two values
@@ -118,6 +124,7 @@ typedef enum ValueType {
     VAL_OBJ,
     VAL_NULL,
     VAL_HANDLE,
+    VAL_UNSET,
 } ValueType;
 
 typedef struct Value {
@@ -151,6 +158,8 @@ typedef struct Value {
 #define TRUE_VAL      ((Value){VAL_BOOL, {.boolean = true}})
 #define FALSE_VAL     ((Value){VAL_BOOL, {.boolean = false}})
 #define NULL_VAL      ((Value){VAL_NULL, {.num = 0}})
+#define UNSET_VAL     ((Value){VAL_UNSET, {.num = 0}})
+#define IS_UNSET(val) ((val).type == VAL_UNSET)
 
 // clang-format on
 
@@ -168,6 +177,7 @@ inline bool valueEquals(Value v1, Value v2) {
     case VAL_HANDLE:
         return v1.as.handle == v2.as.handle;
     case VAL_NULL:
+    case VAL_UNSET:
         return true;
     }
 

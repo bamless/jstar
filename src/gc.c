@@ -7,7 +7,7 @@
 
 #include "array.h"
 #include "compiler.h"
-#include "conf.h"
+#include "conf.h"  // IWYU pragma: keep
 #include "int_hashtable.h"
 #include "object.h"
 #include "profile.h"
@@ -27,7 +27,12 @@ void* gcAlloc(JStarVM* vm, void* ptr, size_t oldSz, size_t newSz) {
 #endif
     }
     void* mem = vm->realloc(ptr, oldSz, newSz);
-    if(newSz != 0) JSR_ASSERT(mem, "Out of memory");
+    if(!mem && newSz > oldSz) {
+        // emergency GC
+        garbageCollect(vm);
+        mem = vm->realloc(ptr, oldSz, newSz);
+    }
+    if(!mem && newSz != 0) outOfMemory();
     return mem;
 }
 

@@ -167,6 +167,8 @@ struct JStarSymbol {
 };
 
 void* defaultRealloc(void* ptr, size_t oldSz, size_t newSz);
+void outOfMemory(void);
+void* vmRealloc(JStarVM* vm, void* ptr, size_t oldSz, size_t newSz);
 
 bool getValueField(JStarVM* vm, ObjString* name, SymbolCache* sym);
 bool setValueField(JStarVM* vm, ObjString* name, SymbolCache* sym);
@@ -235,6 +237,7 @@ inline ObjClass* getClass(const JStarVM* vm, Value v) {
         return AS_OBJ(v)->cls;
     case VAL_HANDLE:
     case VAL_NULL:
+    case VAL_UNSET:
         return vm->coreClasses[CORE_CLASS_NULL];
     }
 #endif

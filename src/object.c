@@ -369,26 +369,30 @@ void freeObject(JStarVM* vm, Obj* o) {
 // OBJECT MANIPULATION FUNCTIONS
 // -----------------------------------------------------------------------------
 
-#define ENSURE_VALUES(vm, off, arr, size)                                         \
-    if((size_t)off >= (size_t)size) {                                             \
-        size_t oldSize = size;                                                    \
-        size_t newSize = oldSize ? oldSize : 8;                                   \
-        while((size_t)offset >= newSize) newSize *= 2;                            \
-        arr = gcAlloc(vm, arr, sizeof(Value) * oldSize, sizeof(Value) * newSize); \
-        for(size_t i = oldSize; i < newSize; i++) {                               \
-            arr[i] = NULL_VAL;                                                    \
-        }                                                                         \
-        size = newSize;                                                           \
-    }
-
 bool instanceGetFieldAtOffset(ObjInstance* inst, int offset, Value* out) {
-    if((size_t)offset >= inst->size) return false;
+    if((size_t)offset >= inst->size || IS_UNSET(inst->fields[offset])) return false;
     *out = inst->fields[offset];
     return true;
 }
 
+static void growInstanceFields(JStarVM* vm, ObjInstance* inst, int offset) {
+    size_t oldSize = inst->size, newSize;
+    if(oldSize == 0) {
+        int fieldCount = inst->base.cls->fieldCount;
+        newSize = (size_t)(fieldCount > offset ? fieldCount : offset + 1);
+    } else {
+        newSize = oldSize;
+        while((size_t)offset >= newSize) newSize *= 2;
+    }
+    inst->fields = gcAlloc(vm, inst->fields, sizeof(Value) * oldSize, sizeof(Value) * newSize);
+    for(size_t i = oldSize; i < newSize; i++) {
+        inst->fields[i] = UNSET_VAL;
+    }
+    inst->size = newSize;
+}
+
 void instanceSetFieldAtOffset(JStarVM* vm, ObjInstance* inst, int offset, Value val) {
-    ENSURE_VALUES(vm, offset, inst->fields, inst->size);
+    if((size_t)offset >= inst->size) growInstanceFields(vm, inst, offset);
     inst->fields[offset] = val;
 }
 
@@ -419,7 +423,8 @@ bool instanceGetField(ObjClass* cls, ObjInstance* inst, ObjString* key, Value* o
 int instanceGetFieldOffset(ObjClass* cls, ObjInstance* inst, ObjString* key) {
     int offset;
     if(!hashTableIntGet(&cls->fields, key, &offset)) return -1;
-    return (size_t)offset >= inst->size ? -1 : offset;
+    if((size_t)offset >= inst->size || IS_UNSET(inst->fields[offset])) return -1;
+    return offset;
 }
 
 void moduleGetGlobalAtOffset(ObjModule* mod, int offset, Value* out) {
@@ -427,8 +432,19 @@ void moduleGetGlobalAtOffset(ObjModule* mod, int offset, Value* out) {
     *out = mod->globals[offset];
 }
 
+static void growModuleGlobals(JStarVM* vm, ObjModule* mod, int offset) {
+    size_t oldSize = mod->globalsCapacity;
+    size_t newSize = oldSize ? oldSize : 8;
+    while((size_t)offset >= newSize) newSize *= 2;
+    mod->globals = gcAlloc(vm, mod->globals, sizeof(Value) * oldSize, sizeof(Value) * newSize);
+    for(size_t i = oldSize; i < newSize; i++) {
+        mod->globals[i] = NULL_VAL;
+    }
+    mod->globalsCapacity = newSize;
+}
+
 void moduleSetGlobalAtOffset(JStarVM* vm, ObjModule* mod, int offset, Value val) {
-    ENSURE_VALUES(vm, offset, mod->globals, mod->globalsCapacity);
+    if(offset >= mod->globalsCapacity) growModuleGlobals(vm, mod, offset);
     if(offset >= mod->globalsCount) mod->globalsCount = offset + 1;
     mod->globals[offset] = val;
 }
