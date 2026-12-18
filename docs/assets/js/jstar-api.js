@@ -6,7 +6,7 @@ var JSR_RUNTIME_ERROR     = 3;
 
 var Module = {
     onRuntimeInitialized: function() {
-        let _jstar_run = cwrap('jstar_run', 'number', ['string']);
+        let _jstar_run = Module.cwrap('jstar_run', 'number', ['string']);
         jstar_api = {
             out: "",
             err: "",
