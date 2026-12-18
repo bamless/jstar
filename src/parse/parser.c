@@ -8,13 +8,13 @@
 #include <string.h>
 
 #include "conf.h"
+#include "jstar.h"
 #include "parse/ast.h"
 #include "parse/lex.h"
 #include "profile.h"
 
 #define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
 #define MAX_ERR_SIZE    512
-#define CONSTRUCT_ID    "@construct"
 
 typedef struct Function {
     bool isGenerator, isCtor;
@@ -715,28 +715,178 @@ static JStarExprs parseDecorators(Parser* p) {
 }
 
 static JStarIdentifier ctorName(void) {
-    return (JStarIdentifier){strlen(CONSTRUCT_ID), CONSTRUCT_ID};
+    return (JStarIdentifier){strlen(JSR_CONSTRUCT), JSR_CONSTRUCT};
 }
 
-static JStarStmt* funcDecl(Parser* p, bool parseCtor) {
+// -----------------------------------------------------------------------------
+// Operator methods
+// -----------------------------------------------------------------------------
+
+typedef struct OperatorMethod {
+    const char* op;       // Spelling in source, as returned by `parseMethodName`
+    int arity;            // Exact number of arguments the method must take
+    const char* name;     // Name the method is stored under
+    const char* reverse;  // Name of the reversed variant (`r<op>`), or NULL if none
+} OperatorMethod;
+
+// clang-format off
+static const OperatorMethod operatorMethods[] = {
+    {"+",   1, JSR_METHOD_ADD,    JSR_METHOD_RADD   },
+    {"-",   1, JSR_METHOD_SUB,    JSR_METHOD_RSUB   },
+    {"-",   0, JSR_METHOD_NEG,    NULL              },
+    {"*",   1, JSR_METHOD_MUL,    JSR_METHOD_RMUL   },
+    {"/",   1, JSR_METHOD_DIV,    JSR_METHOD_RDIV   },
+    {"%",   1, JSR_METHOD_MOD,    JSR_METHOD_RMOD   },
+    {"^",   1, JSR_METHOD_POW,    JSR_METHOD_RPOW   },
+    {"&",   1, JSR_METHOD_BAND,   JSR_METHOD_RBAND  },
+    {"|",   1, JSR_METHOD_BOR,    JSR_METHOD_RBOR   },
+    {"~",   1, JSR_METHOD_XOR,    JSR_METHOD_RXOR   },
+    {"~",   0, JSR_METHOD_INVERT, NULL              },
+    {"<<",  1, JSR_METHOD_LSHIFT, JSR_METHOD_RLSHIFT},
+    {">>",  1, JSR_METHOD_RSHIFT, JSR_METHOD_RRSHIFT},
+    {"==",  1, JSR_METHOD_EQ,     NULL              },
+    {"<",   1, JSR_METHOD_LT,     NULL              },
+    {"<=",  1, JSR_METHOD_LE,     NULL              },
+    {">",   1, JSR_METHOD_GT,     NULL              },
+    {">=",  1, JSR_METHOD_GE,     NULL              },
+    {"#",   0, JSR_METHOD_LEN,    NULL              },
+    {"##",  0, JSR_METHOD_STRING, NULL              },
+    {"[]",  1, JSR_METHOD_GET,    NULL              },
+    {"[]=", 2, JSR_METHOD_SET,    NULL              },
+};
+// clang-format on
+
+static bool isOperatorSpelling(const char* spelling) {
+    for(size_t i = 0; i < ARRAY_SIZE(operatorMethods); i++) {
+        if(strcmp(operatorMethods[i].op, spelling) == 0) return true;
+    }
+    return false;
+}
+
+// Returns the operator spelling of the token at `p->peek` (consuming it, and in the case of `[]`
+// and `[]=` the tokens following it), or NULL if `p->peek` doesn't start an overloadable
+// operator.
+static const char* parseOperator(Parser* p) {
+    if(match(p, TOK_LSQUARE)) {
+        advance(p);
+        require(p, TOK_RSQUARE);
+        if(match(p, TOK_EQUAL)) {
+            advance(p);
+            return "[]=";
+        }
+        return "[]";
+    }
+
+    const char* spelling = JStarTokName[p->peek.type];
+    if(!isOperatorSpelling(spelling)) return NULL;
+    advance(p);
+    return spelling;
+}
+
+typedef struct MethodName {
+    JStarIdentifier id;  // Set for plain methods
+    const char* op;      // Set for operator methods, NULL otherwise
+    bool reverse;        // Whether the operator was prefixed with `r`
+    JStarTok tok;        // First token of the name, for error reporting
+} MethodName;
+
+// Parses a function or method name. Operator names are only accepted when `inClass` is true.
+static MethodName parseMethodName(Parser* p, bool inClass) {
+    MethodName name = {.tok = p->peek};
+
+    if(!inClass) {
+        name.id = createIdentifier(require(p, TOK_IDENTIFIER));
+        return name;
+    }
+
+    if((name.op = parseOperator(p))) {
+        return name;
+    }
+
+    JStarTok id = require(p, TOK_IDENTIFIER);
+    name.id = createIdentifier(id);
+
+    // A method called `r` immediately followed by an operator is a reverse operator method, e.g.
+    // `fun r+(other)`. This cannot be confused with a method named `r`, as that must be followed
+    // by `(`. We require the two to be adjacent so that `r +` reads as an error, not an operator.
+    bool isR = id.length == 1 && id.lexeme[0] == 'r';
+    if(isR && p->peek.lexeme == id.lexeme + 1) {
+        JStarTok opTok = p->peek;
+        if((name.op = parseOperator(p))) {
+            name.reverse = true;
+            name.tok = opTok;
+        }
+    }
+
+    return name;
+}
+
+// Resolves the name an operator method is stored under, validating its arguments.
+static JStarIdentifier operatorMethodName(Parser* p, const MethodName* name,
+                                          const JStarFormalArgsList* args) {
+    const char* op = name->op;
+
+    if(args->defaults.count > 0 || args->vararg.name) {
+        errorTok(p, name->tok, "Operator method `%s` cannot have default or variadic arguments",
+                 op);
+    }
+
+    int arity = (int)args->args.count;
+    const OperatorMethod* found = NULL;
+    const OperatorMethod* any = NULL;
+    for(size_t i = 0; i < ARRAY_SIZE(operatorMethods); i++) {
+        const OperatorMethod* m = &operatorMethods[i];
+        if(strcmp(m->op, op) != 0) continue;
+        if(!any) any = m;
+        // A reverse operator is always binary, so skip the unary variant even if arities match
+        if(name->reverse && !m->reverse) continue;
+        if(m->arity == arity) {
+            found = m;
+            break;
+        }
+    }
+
+    JSR_ASSERT(any, "operator spelling not found in `operatorMethods`");
+
+    if(name->reverse && !found && !any->reverse) {
+        errorTok(p, name->tok, "Operator `%s` has no reverse form", op);
+        return (JStarIdentifier){strlen(any->name), any->name};
+    }
+
+    if(!found) {
+        if(name->reverse || (strcmp(op, "-") != 0 && strcmp(op, "~") != 0)) {
+            errorTok(p, name->tok, "Operator method `%s%s` must take exactly %d argument(s)",
+                     name->reverse ? "r" : "", op, name->reverse ? 1 : any->arity);
+        } else {
+            errorTok(p, name->tok,
+                     "Operator method `%s` must take 0 (unary) or 1 (binary) argument(s)", op);
+        }
+        return (JStarIdentifier){strlen(any->name), any->name};
+    }
+
+    const char* stored = name->reverse ? found->reverse : found->name;
+    return (JStarIdentifier){strlen(stored), stored};
+}
+
+static JStarStmt* funcDecl(Parser* p, bool inClass) {
     Function fn;
     beginFunction(p, &fn);
 
     JStarTok funTok = advance(p);
     skipNewLines(p);
 
-    JStarIdentifier funcName;
-    if(parseCtor && funTok.type == TOK_CTOR) {
+    MethodName name = {0};
+    if(inClass && funTok.type == TOK_CTOR) {
         fn.isCtor = true;
-        funcName = ctorName();
+        name.id = ctorName();
     } else {
-        JStarTok fun = require(p, TOK_IDENTIFIER);
-        funcName = createIdentifier(fun);
+        name = parseMethodName(p, inClass);
     }
 
     skipNewLines(p);
 
     JStarFormalArgsList args = formalArgs(p, TOK_LPAREN, TOK_RPAREN);
+    JStarIdentifier funcName = name.op ? operatorMethodName(p, &name, &args) : name.id;
     JStarStmt* body = blockStmt(p);
     require(p, TOK_END);
 
@@ -748,24 +898,24 @@ static JStarStmt* funcDecl(Parser* p, bool parseCtor) {
     return decl;
 }
 
-static JStarStmt* nativeDecl(Parser* p, bool parseCtor) {
+static JStarStmt* nativeDecl(Parser* p, bool inClass) {
     JStarLoc loc = p->peek.loc;
 
     advance(p);
     skipNewLines(p);
 
-    JStarIdentifier nativeName;
-    if(parseCtor && p->peek.type == TOK_CTOR) {
+    MethodName name = {0};
+    if(inClass && p->peek.type == TOK_CTOR) {
         advance(p);
-        nativeName = ctorName();
+        name.id = ctorName();
     } else {
-        JStarTok nat = require(p, TOK_IDENTIFIER);
-        nativeName = createIdentifier(nat);
+        name = parseMethodName(p, inClass);
     }
 
     skipNewLines(p);
 
     JStarFormalArgsList args = formalArgs(p, TOK_LPAREN, TOK_RPAREN);
+    JStarIdentifier nativeName = name.op ? operatorMethodName(p, &name, &args) : name.id;
     requireStmtEnd(p);
 
     return jsrNativeDecl(p->arena, loc, nativeName, args);

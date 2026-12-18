@@ -123,7 +123,7 @@ static bool compareValues(JStarVM* vm, const Value* v1, const Value* v2, size_t 
         push(vm, v1[i]);
         push(vm, v2[i]);
 
-        if(!jsrCallMethod(vm, "__eq__", 1)) {
+        if(!jsrCallMethod(vm, JSR_METHOD_EQ, 1)) {
             return false;
         }
 
@@ -170,9 +170,9 @@ void initCoreModule(JStarVM* vm) {
     // Setup `Object`: the base class of the object hierarchy.
     ObjClass* objClass = createClass(vm, core, NULL, "Object");
     vm->coreClasses[CORE_CLASS_OBJECT] = objClass;
-    defMethod(vm, core, objClass, &jsr_Object_string, "__string__", 0);
+    defMethod(vm, core, objClass, &jsr_Object_string, JSR_METHOD_STRING, 0);
     defMethod(vm, core, objClass, &jsr_Object_hash, "__hash__", 0);
-    defMethod(vm, core, objClass, &jsr_Object_eq, "__eq__", 1);
+    defMethod(vm, core, objClass, &jsr_Object_eq, JSR_METHOD_EQ, 1);
 
     // Class is an instance of Object.
     clsClass->superCls = objClass;
@@ -181,7 +181,7 @@ void initCoreModule(JStarVM* vm) {
     // Finish `Class` setup
     defMethod(vm, core, clsClass, &jsr_Class_getName, "getName", 0);
     defMethod(vm, core, clsClass, &jsr_Class_implements, "implements", 1);
-    defMethod(vm, core, clsClass, &jsr_Class_string, "__string__", 0);
+    defMethod(vm, core, clsClass, &jsr_Class_string, JSR_METHOD_STRING, 0);
 
     {
         PROFILE("{evaluate-core-module}::initCore");
@@ -674,13 +674,12 @@ static bool lessEqCompare(JStarVM* vm, Value a, Value b, Value comparator, bool*
     } else if(IS_NUM(a) && IS_NUM(b)) {
         *out = AS_NUM(a) <= AS_NUM(b);
     } else {
+        // Same semantics as the `<=` operator, including the reflection onto `b >= a`. Any
+        // exception raised by the overload is propagated as-is.
         push(vm, a);
         push(vm, b);
 
-        if(!jsrCallMethod(vm, "__le__", 1)) {
-            jsrPop(vm);
-            jsrRaise(vm, "TypeException", "Operator <= not defined for type %s, %s",
-                     getClass(vm, a)->name->data, getClass(vm, b)->name->data);
+        if(!callBinaryOverload(vm, "<=", SPECIAL_METHOD_LE, SPECIAL_METHOD_GE)) {
             return false;
         }
 
@@ -944,9 +943,9 @@ JSR_NATIVE(jsr_String_construct) {
 
     JSR_FOREACH(1) {
         if(err) goto error;
-        if(!jsrCallMethod(vm, "__string__", 0)) goto error;
+        if(!jsrCallMethod(vm, JSR_METHOD_STRING, 0)) goto error;
         if(!jsrIsString(vm, -1)) {
-            jsrRaise(vm, "TypeException", "__string__() didn't return a String");
+            jsrRaise(vm, "TypeException", "`##` didn't return a String");
             goto error;
         }
         jsrBufferAppendStr(&stringBuf, jsrGetString(vm, -1));
@@ -1258,14 +1257,14 @@ JSR_NATIVE(jsr_String_mod) {
                 }
                 push(vm, fmtArg);
 
-                if(!jsrCallMethod(vm, "__string__", 0)) {
+                if(!jsrCallMethod(vm, JSR_METHOD_STRING, 0)) {
                     jsrBufferFree(&buf);
                     return false;
                 }
 
                 if(!jsrIsString(vm, -1)) {
                     jsrBufferFree(&buf);
-                    JSR_RAISE(vm, "TypeException", "%s.__string__() didn't return a String.",
+                    JSR_RAISE(vm, "TypeException", "`##` method of %s didn't return a String.",
                               getClass(vm, fmtArg)->name->data);
                 }
 
@@ -1386,7 +1385,7 @@ static bool tableKeyEquals(JStarVM* vm, Value k1, Value k2, bool* eq) {
 
     push(vm, k1);
     push(vm, k2);
-    if(!jsrCallMethod(vm, "__eq__", 1)) return false;
+    if(!jsrCallMethod(vm, JSR_METHOD_EQ, 1)) return false;
     *eq = valueToBool(pop(vm));
 
     return true;
@@ -1464,7 +1463,7 @@ JSR_NATIVE(jsr_Table_construct) {
                 push(vm, OBJ_VAL(table));
                 push(vm, e->key);
                 push(vm, e->val);
-                if(!jsrCallMethod(vm, "__set__", 2)) return false;
+                if(!jsrCallMethod(vm, JSR_METHOD_SET, 2)) return false;
                 pop(vm);
             }
         }
@@ -1489,7 +1488,7 @@ JSR_NATIVE(jsr_Table_construct) {
             push(vm, array[0]);
             push(vm, array[1]);
 
-            if(!jsrCallMethod(vm, "__set__", 2)) return false;
+            if(!jsrCallMethod(vm, JSR_METHOD_SET, 2)) return false;
 
             pop(vm);
             pop(vm);
@@ -1707,7 +1706,7 @@ JSR_NATIVE(jsr_Table_string) {
             if(IS_NULL(entries[i].key)) continue;
 
             push(vm, entries[i].key);
-            if(!jsrCallMethod(vm, "__string__", 0) || !jsrIsString(vm, -1)) {
+            if(!jsrCallMethod(vm, JSR_METHOD_STRING, 0) || !jsrIsString(vm, -1)) {
                 jsrBufferFree(&buf);
                 return false;
             }
@@ -1716,7 +1715,7 @@ JSR_NATIVE(jsr_Table_string) {
             jsrPop(vm);
 
             push(vm, entries[i].val);
-            if(!jsrCallMethod(vm, "__string__", 0) || !jsrIsString(vm, -1)) {
+            if(!jsrCallMethod(vm, JSR_METHOD_STRING, 0) || !jsrIsString(vm, -1)) {
                 jsrBufferFree(&buf);
                 return false;
             }
@@ -1827,7 +1826,7 @@ JSR_NATIVE(jsr_Enum_value) {
 JSR_NATIVE(jsr_Enum_name) {
     if(!jsrGetField(vm, 0, M_VALUE_NAME)) return false;
     jsrPushValue(vm, 1);
-    if(!jsrCallMethod(vm, "__get__", 1)) return false;
+    if(!jsrCallMethod(vm, JSR_METHOD_GET, 1)) return false;
     return true;
 }
 // end

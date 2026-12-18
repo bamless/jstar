@@ -135,15 +135,15 @@ class Iterable
 end
 
 class Sequence is Iterable
-    fun __get__(_idx)
+    fun [](_idx)
         raise NotImplementedException()
     end
 
-    fun __set__(_idx, _val)
+    fun []=(_idx, _val)
         raise NotImplementedException()
     end
 
-    fun __len__()
+    fun #()
         raise NotImplementedException()
     end
 
@@ -204,7 +204,7 @@ class Sequence is Iterable
         return ReversedSequence(this)
     end
 
-    fun __eq__(other)
+    fun ==(other)
         if type(other) != type(this)
             return false 
         end
@@ -452,7 +452,7 @@ class ReversedSequence is Sequence
         this._size = #sequence
     end
 
-    fun __get__(i)
+    fun [](i)
         try
             return this._sequence[this._size - i - 1]
         except IndexOutOfBoundException e
@@ -460,7 +460,7 @@ class ReversedSequence is Sequence
         end
     end
 
-    fun __len__()
+    fun #()
         return this._size
     end
 

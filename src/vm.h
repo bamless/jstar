@@ -179,6 +179,8 @@ bool setValueSubscript(JStarVM* vm);
 
 bool callValue(JStarVM* vm, Value callee, uint8_t argc);
 bool invokeValue(JStarVM* vm, ObjString* name, uint8_t argc, SymbolCache* sym);
+bool callBinaryOverload(JStarVM* vm, const char* op, SpecialMethodId overload,
+                        SpecialMethodId reverse);
 
 void reserveStack(JStarVM* vm, size_t needed);
 ObjModule* getCurrentModule(JStarVM* vm);

@@ -44,7 +44,7 @@ class File is iter.Iterable
         return line
     end
 
-    fun __string__()
+    fun ##()
         return "<" + ("closed " if this._closed else "open ") + super() + ">"
     end
 end

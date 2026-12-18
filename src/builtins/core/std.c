@@ -68,18 +68,18 @@ JSR_NATIVE(jsr_ascii) {
 
 JSR_NATIVE(jsr_print) {
     jsrPushValue(vm, 1);
-    if(!jsrCallMethod(vm, "__string__", 0)) return false;
+    if(!jsrCallMethod(vm, JSR_METHOD_STRING, 0)) return false;
     if(!jsrIsString(vm, -1)) {
-        JSR_RAISE(vm, "TypeException", "s.__string__() didn't return a String");
+        JSR_RAISE(vm, "TypeException", "`##` didn't return a String");
     }
     fwrite(jsrGetString(vm, -1), 1, jsrGetStringSz(vm, -1), stdout);
     jsrPop(vm);
 
     JSR_FOREACH(2) {
         if(err) return false;
-        if(!jsrCallMethod(vm, "__string__", 0)) return false;
+        if(!jsrCallMethod(vm, JSR_METHOD_STRING, 0)) return false;
         if(!jsrIsString(vm, -1)) {
-            JSR_RAISE(vm, "TypeException", "__string__() didn't return a String");
+            JSR_RAISE(vm, "TypeException", "`##` didn't return a String");
         }
         printf(" ");
         fwrite(jsrGetString(vm, -1), 1, jsrGetStringSz(vm, -1), stdout);

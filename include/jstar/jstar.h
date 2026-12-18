@@ -182,6 +182,7 @@ JSTAR_API JStarResult jsrEvalModuleString(JStarVM* vm, const char* path, const c
 JSTAR_API bool jsrCall(JStarVM* vm, uint8_t argc);
 
 // Similar to the above, but tries to call a method called `name` on an object.
+// To call an operator overload, pass one of the `JSR_METHOD_*` names (e.g. `JSR_METHOD_EQ`).
 JSTAR_API bool jsrCallMethod(JStarVM* vm, const char* name, uint8_t argc);
 
 // Similar to the above, but caches the method lookup in the provided symbol.
@@ -251,12 +252,12 @@ JSTAR_API const char* jsrGetString(const JStarVM* vm, int slot);
 // or if `classSlot` doesn't point to a Class object
 JSTAR_API bool jsrIs(const JStarVM* vm, int slot, int classSlot);
 
-// Check if two objects are the same. Does _not_ call `__eq__` overload.
+// Check if two objects are the same. Does _not_ call the `==` overload.
 // Returns true if the two objects are the same, false otherwise.
 JSTAR_API bool jsrRawEquals(const JStarVM* vm, int slot1, int slot2);
 
-// Check if two J* values are equal. May call the `__eq__` overload.
-// Returns true if the two objects are the same, as defined by the `__eq__` method, false otherwise.
+// Check if two J* values are equal. May call the `==` overload.
+// Returns true if the two objects are the same, as defined by the `==` method, false otherwise.
 JSTAR_API bool jsrEquals(JStarVM* vm, int slot1, int slot2);
 
 // -----------------------------------------------------------------------------
@@ -343,7 +344,7 @@ JSTAR_API bool jsrNext(JStarVM* vm, int iterable, int res);
 // above, but operate on generic types. Usually working with the former is more convenient, as
 // some operations cannot fail when applied on Tuples or Lists and therefore require less error
 // checking and less stack manipulation. Nonetheless, if you require operating on heterogeneous
-// types that may overload __get__ and __set__, such as tables or custom types, you should use
+// types that may overload `[]` and `[]=`, such as tables or custom types, you should use
 // these. Also, they perform bounds checking automatically.
 
 // Returns the result of subscritping the value at `slot` with the value on top of the stack
@@ -543,8 +544,54 @@ JSTAR_API size_t jsrCheckIndexNum(JStarVM* vm, double num, size_t max);
 // NATIVES AND NATIVE REGISTRATION
 // -----------------------------------------------------------------------------
 
-// Main module and core module names
+// Name under which constructors are stored
 #define JSR_CONSTRUCT "@construct"
+
+// Names under which operator overloads are stored, for use with e.g. `jsrCallMethod`.
+// Operator methods are declared in J* using the operator itself (`fun +(o)`, `fun r+(o)`,
+// `fun -()`, `fun [](i)`, ...), and are stored under names that aren't valid identifiers, so
+// that they can't be accessed using the dot syntax.
+#define JSR_METHOD_ADD    "+"
+#define JSR_METHOD_SUB    "-"
+#define JSR_METHOD_MUL    "*"
+#define JSR_METHOD_DIV    "/"
+#define JSR_METHOD_MOD    "%"
+#define JSR_METHOD_POW    "^"
+#define JSR_METHOD_BAND   "&"
+#define JSR_METHOD_BOR    "|"
+#define JSR_METHOD_XOR    "~"
+#define JSR_METHOD_LSHIFT "<<"
+#define JSR_METHOD_RSHIFT ">>"
+
+// Reverse operators, called on the right operand when the left one doesn't overload the operator
+#define JSR_METHOD_RADD    "r+"
+#define JSR_METHOD_RSUB    "r-"
+#define JSR_METHOD_RMUL    "r*"
+#define JSR_METHOD_RDIV    "r/"
+#define JSR_METHOD_RMOD    "r%"
+#define JSR_METHOD_RPOW    "r^"
+#define JSR_METHOD_RBAND   "r&"
+#define JSR_METHOD_RBOR    "r|"
+#define JSR_METHOD_RXOR    "r~"
+#define JSR_METHOD_RLSHIFT "r<<"
+#define JSR_METHOD_RRSHIFT "r>>"
+
+// Unary operators
+#define JSR_METHOD_NEG    "u-"
+#define JSR_METHOD_INVERT "u~"
+#define JSR_METHOD_LEN    "#"
+#define JSR_METHOD_STRING "##"
+
+// Comparison operators. `!=` is always computed as the negation of `==`
+#define JSR_METHOD_EQ "=="
+#define JSR_METHOD_LT "<"
+#define JSR_METHOD_LE "<="
+#define JSR_METHOD_GT ">"
+#define JSR_METHOD_GE ">="
+
+// Subscript operators
+#define JSR_METHOD_GET "[]"
+#define JSR_METHOD_SET "[]="
 
 // The guaranteed stack space available in a native function call.
 // Use jsrEnusreStack if you need more

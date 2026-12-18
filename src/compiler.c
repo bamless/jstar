@@ -728,10 +728,10 @@ static void compileUnaryExpr(Compiler* c, const JStarExpr* e) {
         emitOpcode(c, OP_INVERT, e->loc.line);
         break;
     case TOK_HASH:
-        inlineMethodCall(c, "__len__", 0, e->loc);
+        inlineMethodCall(c, JSR_METHOD_LEN, 0, e->loc);
         break;
     case TOK_HASH_HASH:
-        inlineMethodCall(c, "__string__", 0, e->loc);
+        inlineMethodCall(c, JSR_METHOD_STRING, 0, e->loc);
         break;
     default:
         JSR_UNREACHABLE();
@@ -1113,7 +1113,7 @@ static void compileTableLit(Compiler* c, const JStarExpr* e) {
             compileExpr(c, expr);
             compileExpr(c, val);
 
-            inlineMethodCall(c, "__set__", 2, e->loc);
+            inlineMethodCall(c, JSR_METHOD_SET, 2, e->loc);
             emitOpcode(c, OP_POP, e->loc.line);
 
             i += 2;

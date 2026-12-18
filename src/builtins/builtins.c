@@ -81,6 +81,9 @@ typedef struct {
 #define METHODS_END      {NULL, NULL}
 
 #define CLASS(name)      { TYPE_CLASS, .as = { .class = { #name, {
+// `name` is stringified, so operator method names (e.g. `METHOD(+, fn)`, `METHOD([]=, fn)`) can be
+// written as-is. Do not put spaces inside multi-token names such as `[]=`, as stringification
+// preserves them.
 #define METHOD(name, fn) { #name, fn },
 #define ENDCLASS         METHODS_END } } } },
 
@@ -91,19 +94,19 @@ static Module builtInModules[] = {
         CLASS(Number)
             METHOD(@construct, jsr_Number_construct)
             METHOD(isInt,      jsr_Number_isInt)
-            METHOD(__string__, jsr_Number_string)
+            METHOD(##,         jsr_Number_string)
             METHOD(__hash__,   jsr_Number_hash)
         ENDCLASS
         CLASS(Boolean)
             METHOD(@construct, jsr_Boolean_construct)
-            METHOD(__string__, jsr_Boolean_string)
+            METHOD(##,         jsr_Boolean_string)
             METHOD(__hash__,   jsr_Boolean_hash)
         ENDCLASS
         CLASS(Null)
-            METHOD(__string__, jsr_Null_string)
+            METHOD(##,         jsr_Null_string)
         ENDCLASS
         CLASS(Function)
-            METHOD(__string__,    jsr_Function_string)
+            METHOD(##,            jsr_Function_string)
             METHOD(bind,          jsr_Function_bind)
             METHOD(arity,         jsr_Function_arity)
             METHOD(vararg,        jsr_Function_vararg)
@@ -113,11 +116,11 @@ static Module builtInModules[] = {
         ENDCLASS
         CLASS(Generator)
             METHOD(isDone,     jsr_Generator_isDone)
-            METHOD(__string__, jsr_Generator_string)
+            METHOD(##,         jsr_Generator_string)
             METHOD(__next__,   jsr_Generator_next)
         ENDCLASS
         CLASS(Module)
-            METHOD(__string__, jsr_Module_string)
+            METHOD(##,         jsr_Module_string)
             METHOD(globals,    jsr_Module_globals)
         ENDCLASS
         CLASS(List)
@@ -127,17 +130,17 @@ static Module builtInModules[] = {
             METHOD(removeAt,   jsr_List_removeAt)
             METHOD(clear,      jsr_List_clear)
             METHOD(sort,       jsr_List_sort)
-            METHOD(__len__,    jsr_List_len)
-            METHOD(__add__,    jsr_List_plus)
-            METHOD(__eq__,     jsr_List_eq)
+            METHOD(#,          jsr_List_len)
+            METHOD(+,          jsr_List_plus)
+            METHOD(==,         jsr_List_eq)
             METHOD(__iter__,   jsr_List_iter)
             METHOD(__next__,   jsr_List_next)
         ENDCLASS
         CLASS(Tuple)
             METHOD(@construct, jsr_Tuple_construct)
-            METHOD(__len__,    jsr_Tuple_len)
-            METHOD(__add__,    jsr_Tuple_add)
-            METHOD(__eq__,     jsr_Tuple_eq)
+            METHOD(#,          jsr_Tuple_len)
+            METHOD(+,          jsr_Tuple_add)
+            METHOD(==,         jsr_Tuple_eq)
             METHOD(__iter__,   jsr_Tuple_iter)
             METHOD(__next__,   jsr_Tuple_next)
             METHOD(__hash__,   jsr_Tuple_hash)
@@ -153,20 +156,20 @@ static Module builtInModules[] = {
             METHOD(strip,       jsr_String_strip)
             METHOD(chomp,       jsr_String_chomp)
             METHOD(escaped,     jsr_String_escaped)
-            METHOD(__mul__,     jsr_String_mul)
-            METHOD(__mod__,     jsr_String_mod)
-            METHOD(__eq__,      jsr_String_eq)
-            METHOD(__len__,     jsr_String_len)
+            METHOD(*,           jsr_String_mul)
+            METHOD(%,           jsr_String_mod)
+            METHOD(==,          jsr_String_eq)
+            METHOD(#,           jsr_String_len)
             METHOD(__hash__,    jsr_String_hash)
             METHOD(__iter__,    jsr_String_iter)
             METHOD(__next__,    jsr_String_next)
-            METHOD(__string__,  jsr_String_string)
+            METHOD(##,          jsr_String_string)
         ENDCLASS
         CLASS(Table)
             METHOD(@construct, jsr_Table_construct)
-            METHOD(__get__,    jsr_Table_get)
-            METHOD(__set__,    jsr_Table_set)
-            METHOD(__len__,    jsr_Table_len)
+            METHOD([],         jsr_Table_get)
+            METHOD([]=,        jsr_Table_set)
+            METHOD(#,          jsr_Table_len)
             METHOD(delete,     jsr_Table_delete)
             METHOD(clear,      jsr_Table_clear)
             METHOD(contains,   jsr_Table_contains)
@@ -174,7 +177,7 @@ static Module builtInModules[] = {
             METHOD(values,     jsr_Table_values)
             METHOD(__iter__,   jsr_Table_iter)
             METHOD(__next__,   jsr_Table_next)
-            METHOD(__string__, jsr_Table_string)
+            METHOD(##,         jsr_Table_string)
         ENDCLASS
         CLASS(Enum)
             METHOD(@construct, jsr_Enum_construct)

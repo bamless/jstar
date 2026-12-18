@@ -463,7 +463,7 @@ bool jsrEquals(JStarVM* vm, int slot1, int slot2) {
     if(hashTableValueGet(&cls->methods, vm->specialMethods[SPECIAL_METHOD_EQ], &eqOverload)) {
         push(vm, v1);
         push(vm, v2);
-        if(jsrCallMethod(vm, "__eq__", 1)) {
+        if(jsrCallMethod(vm, JSR_METHOD_EQ, 1)) {
             return valueToBool(pop(vm));
         } else {
             return pop(vm), false;
@@ -690,7 +690,7 @@ bool jsrSubscriptSet(JStarVM* vm, int slot) {
 
 size_t jsrGetLength(JStarVM* vm, int slot) {
     push(vm, apiStackSlot(vm, slot));
-    if(!jsrCallMethod(vm, "__len__", 0)) return SIZE_MAX;
+    if(!jsrCallMethod(vm, JSR_METHOD_LEN, 0)) return SIZE_MAX;
     size_t size = jsrGetNumber(vm, -1);
     pop(vm);
     return size;

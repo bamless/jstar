@@ -549,11 +549,41 @@ static bool resumeGenerator(JStarVM* vm, ObjGenerator* gen, uint8_t argc) {
     JSR_UNREACHABLE();
 }
 
+static void raiseMethodNotFound(JStarVM* vm, ObjClass* cls, ObjString* name) {
+    // Method names and special method names are both interned, so comparing pointers suffices
+    SpecialMethodId id = SPECIAL_METHOD_COUNT;
+    for(int i = 0; i < SPECIAL_METHOD_COUNT; i++) {
+        if(vm->specialMethods[i] == name) {
+            id = (SpecialMethodId)i;
+            break;
+        }
+    }
+
+    switch(id) {
+    case SPECIAL_METHOD_CTOR:
+    case SPECIAL_METHOD_ITER:
+    case SPECIAL_METHOD_NEXT:
+    case SPECIAL_METHOD_COUNT:
+        jsrRaise(vm, "MethodException", "Method %s.%s() doesn't exists", cls->name->data,
+                 name->data);
+        break;
+    case SPECIAL_METHOD_NEG:
+        jsrRaise(vm, "TypeException", "Unary operator - not defined for type %s", cls->name->data);
+        break;
+    case SPECIAL_METHOD_INV:
+        jsrRaise(vm, "TypeException", "Unary operator ~ not defined for type %s", cls->name->data);
+        break;
+    default:
+        jsrRaise(vm, "TypeException", "Operator %s not defined for type %s", name->data,
+                 cls->name->data);
+        break;
+    }
+}
+
 static bool invokeMethod(JStarVM* vm, ObjClass* cls, ObjString* name, uint8_t argc) {
     Value method;
     if(!hashTableValueGet(&cls->methods, name, &method)) {
-        jsrRaise(vm, "MethodException", "Method %s.%s() doesn't exists", cls->name->data,
-                 name->data);
+        raiseMethodNotFound(vm, cls, name);
         return false;
     }
     return callValue(vm, method, argc);
@@ -568,8 +598,7 @@ static bool invokeMethodCached(JStarVM* vm, ObjClass* cls, ObjString* name, uint
 
     Value method;
     if(!hashTableValueGet(&cls->methods, name, &method)) {
-        jsrRaise(vm, "MethodException", "Method %s.%s() doesn't exists", cls->name->data,
-                 name->data);
+        raiseMethodNotFound(vm, cls, name);
         return false;
     }
 
@@ -583,8 +612,7 @@ static bool invokeMethodCached(JStarVM* vm, ObjClass* cls, ObjString* name, uint
 static bool bindMethod(JStarVM* vm, ObjClass* cls, ObjString* name) {
     Value v;
     if(!hashTableValueGet(&cls->methods, name, &v)) {
-        jsrRaise(vm, "MethodException", "Method %s.%s() doesn't exists", cls->name->data,
-                 name->data);
+        raiseMethodNotFound(vm, cls, name);
         return false;
     }
 
@@ -1236,8 +1264,7 @@ inline bool invokeValue(JStarVM* vm, ObjString* name, uint8_t argc, SymbolCache*
                 return callValue(vm, inst->fields[off], argc);
             }
 
-            jsrRaise(vm, "MethodException", "Method %s.%s() doesn't exists", cls->name->data,
-                     name->data);
+            raiseMethodNotFound(vm, cls, name);
             return false;
         }
         case OBJ_MODULE: {
@@ -1289,6 +1316,25 @@ inline bool invokeValue(JStarVM* vm, ObjString* name, uint8_t argc, SymbolCache*
 
     ObjClass* cls = getClass(vm, val);
     return invokeMethodCached(vm, cls, name, argc, sym);
+}
+
+bool callBinaryOverload(JStarVM* vm, const char* op, SpecialMethodId overload,
+                               SpecialMethodId reverse) {
+    // `binOverload` only sets up the call: a J* method gets a new frame, that is normally
+    // executed by the interpreter loop we're already in. From native code we have to run
+    // it ourselves, the same way `jsrCall` does.
+    int evalDepth = vm->frameCount;
+    if(!binOverload(vm, op, overload, reverse)) {
+        Value exception = pop(vm);
+        vm->sp -= 2;
+        push(vm, exception);
+        if(vm->frameCount > evalDepth) unwindStack(vm, evalDepth, false);
+        return false;
+    }
+    if(vm->frameCount > evalDepth) {
+        return runEval(vm, evalDepth);
+    }
+    return true;
 }
 
 static int powerOf2Ceil(int n) {
@@ -1594,10 +1640,10 @@ bool runEval(JStarVM* vm, int evalDepth) {
     TARGET(OP_SUB):    BINARY(NUM_VAL, -, SPECIAL_METHOD_SUB, SPECIAL_METHOD_RSUB);
     TARGET(OP_MUL):    BINARY(NUM_VAL, *, SPECIAL_METHOD_MUL, SPECIAL_METHOD_RMUL);
     TARGET(OP_DIV):    BINARY(NUM_VAL, /, SPECIAL_METHOD_DIV, SPECIAL_METHOD_RDIV);
-    TARGET(OP_LT):     BINARY(BOOL_VAL, <, SPECIAL_METHOD_LT, SPECIAL_METHOD_COUNT);
-    TARGET(OP_LE):     BINARY(BOOL_VAL, <=, SPECIAL_METHOD_LE, SPECIAL_METHOD_COUNT);
-    TARGET(OP_GT):     BINARY(BOOL_VAL, >, SPECIAL_METHOD_GT, SPECIAL_METHOD_COUNT);
-    TARGET(OP_GE):     BINARY(BOOL_VAL, >=, SPECIAL_METHOD_GE, SPECIAL_METHOD_COUNT);
+    TARGET(OP_LT):     BINARY(BOOL_VAL, <, SPECIAL_METHOD_LT, SPECIAL_METHOD_GT);
+    TARGET(OP_LE):     BINARY(BOOL_VAL, <=, SPECIAL_METHOD_LE, SPECIAL_METHOD_GE);
+    TARGET(OP_GT):     BINARY(BOOL_VAL, >, SPECIAL_METHOD_GT, SPECIAL_METHOD_LT);
+    TARGET(OP_GE):     BINARY(BOOL_VAL, >=, SPECIAL_METHOD_GE, SPECIAL_METHOD_LE);
     TARGET(OP_LSHIFT): SHIFT(<<, shiftLeft, SPECIAL_METHOD_LSHFT, SPECIAL_METHOD_RLSHFT);
     TARGET(OP_RSHIFT): SHIFT(>>, shiftRight, SPECIAL_METHOD_RSHFT, SPECIAL_METHOD_RRSHFT);
     TARGET(OP_BAND):   BITWISE(&, &, SPECIAL_METHOD_BAND, SPECIAL_METHOD_RBAND);
@@ -1886,8 +1932,7 @@ super_invoke:;
         ObjString* name = GET_SYMBOL_NAME(sym);
         ObjClass* superCls = AS_CLASS(pop(vm));
         if(!bindMethodCached(vm, superCls, name, &sym->cache)) {
-            jsrRaise(vm, "MethodException", "Method %s.%s() doesn't exists", superCls->name->data,
-                     name->data);
+            raiseMethodNotFound(vm, superCls, name);
             UNWIND_STACK();
         }
         DISPATCH();

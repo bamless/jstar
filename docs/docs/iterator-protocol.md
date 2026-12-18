@@ -120,9 +120,9 @@ For collections that also support random access by index, inherit from `Sequence
 
 | Method | Description |
 |:---|:---|
-| `__get__(idx)` | Return the element at index `idx`. |
-| `__set__(idx, val)` | Set the element at index `idx` to `val`. |
-| `__len__()` | Return the number of elements. |
+| `fun [](idx)` | Return the element at index `idx`. |
+| `fun []=(idx, val)` | Set the element at index `idx` to `val`. |
+| `fun #()` | Return the number of elements. |
 
 In exchange, `Sequence` provides efficient implementations of `count`, `nth`, `first`, `last`,
 as well as extra methods like `contains`, `indexOf`, `indexOfLast`, `reversed` and `empty` that

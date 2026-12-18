@@ -24,7 +24,7 @@ class Number
     native isInt()
 
     /// @return {String} The String representation of this Number
-    native __string__()
+    native ##()
     
     /// @return {Number} An integer representing a 32-bit hash of this Number
     native __hash__()
@@ -38,7 +38,7 @@ class Boolean
     native construct(b)
 
     /// @return {String} The String representation of this Boolean; i.e "true" or "false"
-    native __string__()
+    native ##()
 
     /// @return {Number} An integer representing a 32-bit hash of this Boolean
     native __hash__()
@@ -47,7 +47,7 @@ end
 /// Builtin Null represents the `null` constant
 class Null
     /// @return {String} The string representation of Null; i.e "null"
-    native __string__()
+    native ##()
 end
 
 /// Builtin Function represents a callable function-like object.
@@ -82,7 +82,7 @@ class Function
     native getSimpleName()
 
     /// @return {String} The string representation of this function
-    native __string__()
+    native ##()
 end
 
 /// Module represents a J* imported module
@@ -92,7 +92,7 @@ class Module
     native globals()
 
     /// @return {String} The string representation od the module
-    native __string__()
+    native ##()
 end
 
 // Internal - Marker values used to signal the action to take upon generation resume
@@ -154,7 +154,7 @@ class Generator is iter.Iterable
     native isDone()
 
     /// @return {String} the string representation of the generator
-    native __string__()
+    native ##()
 end
 
 /// String is a sequence of raw bytes. Encoding is not assumed
@@ -215,21 +215,21 @@ class String is iter.Sequence
     /// @param {Number} reps - How many times to repeat the string. The provided value is clamped
     ///        to zero
     /// @return {String} A string composed of `reps` repetions of this string
-    native __mul__(reps)
+    native *(reps)
 
     /// Format the string
     /// @param {Object|Tuple<Object>} - The values to be used when formatting the string
     /// @return {String} The formatted string
-    native __mod__(args)
+    native %(args)
 
     /// Test this string for equality against o
     /// @param {Object} o - The object against which to check for equality
     /// @return {Boolean} `true` if `o` is a String and has the same content as this string, false
     ///         otherwise
-    native __eq__(o)
+    native ==(o)
 
     /// @return {Number} The length of the string in bytes
-    native __len__()
+    native #()
 
     /// Iterator protocol step method. It advances the iterator to the next item
     /// @param {Null|Number} iter - The iterator value. Should be `null` the first time calling and
@@ -243,14 +243,14 @@ class String is iter.Sequence
     native __next__(idx)
 
     /// @return {String} Returns this string
-    native __string__()
+    native ##()
 
     /// @return {Number} A number representing the 32-bit hash for this string
     native __hash__()
 
-    /// Reverse `__mul__` method. @see{String.__mul__}
-    fun __rmul__(reps)
-        return this.__mul__(reps)
+    /// Reverse `*` operator. @see{String.*}
+    fun r*(reps)
+        return this * reps
     end
 end
 
@@ -294,7 +294,7 @@ class List is iter.Sequence
     native clear()
 
     /// Sorts the list according to the element's natural order, or using a comparator. For a type
-    /// to be naturally orderable it must provide an `__le__` method
+    /// to be naturally orderable it must overload the `<=` operator
     /// @param {Function} [comparator] - Optional comparator function to compare the list's elements
     ///
     /// When provided, the comparator function should have the following signature:
@@ -305,18 +305,18 @@ class List is iter.Sequence
     native sort(comparator=null)
 
     /// @return {Number} How many elements there are in the list
-    native __len__()
+    native #()
 
     /// `+` operator overload, in concatenates two lists
     /// @param {List} other - The list to be concatenated
     /// @return {List} A **new** List that is the concatenation of this list and `other`
-    native __add__(other)
+    native +(other)
 
     /// Test two lists for equality
     /// @param {Object} other - The object against which to check for equality
     /// @return {Boolean} `true` if `other` is a List and has the same content as this list, `false`
     ///         otherwise
-    native __eq__(other)
+    native ==(other)
 
 
     /// Iterator protocol step method. It advances the iterator to the next item
@@ -400,7 +400,7 @@ class List is iter.Sequence
     end
 
     /// @return {String} The string representation of the list
-    fun __string__()
+    fun ##()
         return "[" + this.join(", ") + "]"
     end
 end
@@ -413,18 +413,18 @@ class Tuple is iter.Sequence
     native construct(iterable=null)
 
     /// @return {Number} The tuple length
-    native __len__()
+    native #()
     
     /// `+` operator overload, in concatenates two tuples
     /// @param {Tuple} other - The tuple to be concatenated
     /// @return {Tuple} A **new** Tuple that is the concatenation of this tuple and `other`
-    native __add__(other)
+    native +(other)
 
     /// Test two tuples for equality
     /// @param {Object} other - The object against which to check for equality
     /// @return {Boolean} `true` if `other` is a Tuple and has the same content as this tuple,
     ///         `false` otherwise
-    native __eq__(other)
+    native ==(other)
 
     /// Iterator protocol step method. It advances the iterator to the next item
     /// @param {Null|Number} iter - The iterator value. Should be `null` the first time calling and
@@ -441,7 +441,7 @@ class Tuple is iter.Sequence
     native __hash__()
 
     /// @return {String} The string representation of this tuple
-    fun __string__()
+    fun ##()
         return "(" + this.join(", ") + ")"
     end
 end
@@ -473,17 +473,17 @@ class Table is iter.Iterable
     /// `[]` operator overload
     /// @param {Object} key - The key to search for
     /// @return {Null|Object} The value associated with the key if it exists, `null` instead
-    native __get__(key)
+    native [](key)
 
     /// `[] =` operatori overload 
     /// @param {Object} key - The key we want to add
     /// @param {Object} valie = The value to be associated with `key`
     /// @return {Boolean} `true` if there wasn't a key -> value entry in the table already (the key
     ///         wasn't present in the table) `false` otherwise
-    native __set__(key, val)
+    native []=(key, val)
 
     /// @return {Number} The number of entries in the table
-    native __len__()
+    native #()
 
     /// Iterator protocol step method. It advances the iterator to the next item
     /// @param {Null|Number} iter - The iterator value. Should be `null` the first time calling and
@@ -499,7 +499,7 @@ class Table is iter.Iterable
     native __next__(i)
 
     /// @return {String} The string representation of this table
-    native __string__()
+    native ##()
 
     /// Adds entries from another Table or an Iterator
     /// @param {Table|iter.Iterable} other - The object containing the entries. If it is an Iterable

@@ -72,7 +72,7 @@ print(table)
 </pre>
 
 Valid keys for a table are comprised of all **J\*** values, as long as they implement the `__hash__` 
-and `__eq__` methods, and they aren't `null`. `__hash__` and `__eq__` will be discussed in the 
+method and the `==` operator, and they aren't `null`. `__hash__` and `==` are discussed in the 
 [operators and overloads](operators-and-overloads) section.
 <pre class='runnable-snippet'>
 var table = {}
